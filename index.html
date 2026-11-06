@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Liedbundel</title>
+<script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  #screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-size: cover;
+    background-position: center;
+  }
+  #content {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 3.1vw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25vw;
+    text-align: center;
+    font-weight: 600;
+  }
+  .line { display: flex; flex-direction: column; align-items: center; gap: 0.2vw; }
+  .chords { font-family: Menlo, Monaco, monospace; white-space: pre; color: #ffeb3b; }
+  .text { white-space: pre-wrap; }
+  #blackout { position: absolute; inset: 0; background: #000; display: none; }
+</style>
+</head>
+<body>
+<div id="screen"><div id="content"></div></div>
+<div id="blackout"></div>
+<script>
+  // Must match CastSession.slideNamespace in the Liedbundel app.
+  const NAMESPACE = 'urn:x-cast:nl.vdeutekom.liedbundel';
+
+  // Same reference as the app's projection window and image renderer:
+  // a font size of 48 is 48 points on a 1920 point wide screen.
+  const REFERENCE_WIDTH = 1920;
+
+  const screenEl = document.getElementById('screen');
+  const contentEl = document.getElementById('content');
+  const blackoutEl = document.getElementById('blackout');
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = text; // textContent, never innerHTML: lyrics are data, not markup
+    return node;
+  }
+
+  function render(data) {
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { return; }
+    }
+    if (!data || data.type !== 'slide') return;
+
+    const style = data.style || {};
+    const size = Number(style.fontSize) || 48;
+    const vw = (size / REFERENCE_WIDTH) * 100;
+
+    screenEl.style.backgroundColor = style.background || '#000';
+    screenEl.style.backgroundImage = style.backgroundImage ? 'url("' + style.backgroundImage + '")' : 'none';
+    screenEl.style.color = style.textColor || '#fff';
+    contentEl.style.fontSize = vw + 'vw';
+    blackoutEl.style.display = data.blackout ? 'block' : 'none';
+
+    contentEl.replaceChildren();
+
+    if (data.message) {
+      contentEl.appendChild(el('div', 'text', data.message));
+    } else if (data.notice) {
+      const notice = el('div', 'text', data.notice);
+      notice.style.opacity = '0.4';
+      contentEl.appendChild(notice);
+    } else if (Array.isArray(data.lines)) {
+      for (const line of data.lines) {
+        const lineEl = document.createElement('div');
+        lineEl.className = 'line';
+        if (line.chords) {
+          const chords = el('div', 'chords', line.chords);
+          chords.style.fontSize = '0.6em';
+          lineEl.appendChild(chords);
+        }
+        lineEl.appendChild(el('div', 'text', line.text));
+        contentEl.appendChild(lineEl);
+      }
+    }
+  }
+
+  const context = cast.framework.CastReceiverContext.getInstance();
+  context.addCustomMessageListener(NAMESPACE, (event) => render(event.data));
+
+  const options = new cast.framework.CastReceiverOptions();
+  // There is no media, so without this the Chromecast closes the receiver
+  // after a few minutes of "inactivity" in the middle of a service.
+  options.disableIdleTimeout = true;
+  context.start(options);
+</script>
+</body>
+</html>
